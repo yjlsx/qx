@@ -105,7 +105,7 @@ node qx_simulate_test.js        # QX 运行时行为模拟
 
 **已修的两个上线级问题：**
 
-1. **UTF-8 BOM** —— 转换后两个 `.qx.js` 带 BOM（`EF BB BF`），QX 引擎会在首行报 `SyntaxError` 导致脚本整个不执行。已剥离，并把 `writeClean()` 写进转换器，复跑不会再出现。
+1. **UTF-8 BOM** —— 转换后两个 `.js` 带 BOM（`EF BB BF`），QX 引擎会在首行报 `SyntaxError` 导致脚本整个不执行。已剥离，并把 `writeClean()` 写进转换器，复跑不会再出现。
 2. **首行签名** —— `g1-acq.qx.js` 首行是注释，脚本靠 IIFE 自执行，QX 直接加载没问题；已确认 7 个脚本在纯沙箱（只给 QX 原生全局）里都能独立启动。
 
 ---
@@ -279,8 +279,8 @@ JWS 解出来：
 ├── verify_remote_manifest.js     ← raw URL ↔ 本地文件校验（8/8）
 ├── .gitignore                    ← 挡住 _upstream/
 └── _upstream/                    ← 上游原件（不推送，含脱敏占位符）
-    ├── g1-acq.js
-    └── g1-sku-report.js
+    ├── g1-acq.qx.js
+    └── g1-sku-report.qx.js
 ```
 
 **推送后会进仓库的 19 个文件**（`git add -n` 实测）：
@@ -335,7 +335,7 @@ goog/gemini_common.js              goog/verify_remote_manifest.js
 ### 复跑转换
 
 ```bash
-node convert_sgmodule.js           # 重新生成 .qx.js
+node convert_sgmodule.js           # 重新生成 .js
 node convert_sgmodule.js --check   # 只检查不写文件
 ```
 

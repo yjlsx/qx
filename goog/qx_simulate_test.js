@@ -100,7 +100,7 @@ function buildAiPageBody() {
     '],"USD"],sideChannel: {}})';
 }
 
-// 上游默认规则的源 SKU 与目标 SKU（来自 g1-acq.js defaults()）
+// 上游默认规则的源 SKU 与目标 SKU（来自 g1-acq.qx.js defaults()）
 const DEFAULT_FROM = "g1.ios.20tb.m.v2";
 const DEFAULT_TO = "com.google.gemini.2tb.ai.m.3month_ip_99p";
 

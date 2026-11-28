@@ -300,7 +300,7 @@ function main() {
       console.log("  ✗ 语法错误: " + e.message);
     }
 
-    const dest = path.join(DIR, f.replace(/\.js$/, ".qx.js"));
+    const dest = path.join(DIR, f.replace(/\.js$/, ".js"));
     if (!CHECK_ONLY) {
       writeClean(dest, converted);
       console.log("  → " + path.basename(dest) + "  (" + Buffer.byteLength(converted, "utf8") + " 字节)");
