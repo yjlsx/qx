@@ -10,7 +10,7 @@ const TRACK = { name: "너나 해 (Egotistic)", artist: ["MAMAMOO"], id: "song-1
 const AUDIO = "https://audio.example/song.mp3?token=audio-secret";
 const metadata = { "server-md5": HASH, "content-length": "4000000" };
 
-async function run(route, { cached = false, original = {} } = {}) {
+async function run(route, { cached = false, original = {}, requestPath = "/tracker/v5/url?hash=" + HASH + "&quality=128" } = {}) {
   let now = 0;
   let nextId = 0;
   const timers = new Map();
@@ -29,8 +29,8 @@ async function run(route, { cached = false, original = {} } = {}) {
     setTimeout: timer,
     clearTimeout: (id) => timers.delete(id),
     console: { log: (text) => logs.push({ at: now, text: String(text) }) },
-    $request: { url: "https://gatewayretry.kugou.com/tracker/v5/url?hash=" + HASH +
-      "&quality=128&key=request-secret&token=token-secret&userid=user-secret", headers: {} },
+    $request: { url: "https://gatewayretry.kugou.com" + requestPath +
+      "&key=request-secret&token=token-secret&userid=user-secret", headers: {} },
     $response: { body: JSON.stringify(original), headers: {} },
     $prefs: {
       valueForKey: (key) => store[key] || "",
@@ -76,6 +76,21 @@ async function run(route, { cached = false, original = {} } = {}) {
   assert.ok(writes.every((write) => write.at <= done[0].at), "Late workers must not change cache after $done");
   return { calls, logs, visible, done: done[0], writes };
 }
+
+test("actual iOS download route /v5/url with behavior=download is intercepted and replaced", async () => {
+  const result = await run(({ kind, source }) => {
+    if (kind === "metadata") return { headers: metadata };
+    if (source === "joox" && kind === "search") return { body: [TRACK] };
+    if (source === "joox" && kind === "url") return { body: { url: AUDIO, br: 128 } };
+    return { body: [] };
+  }, {
+    requestPath: "/v5/url?album_audio_id=1&behavior=download&hash=" + HASH + "&quality=128",
+  });
+  assert.ok(result.done.value.body);
+  assert.equal(JSON.parse(result.done.value.body).data.kg_otter_source, "joox");
+  assert.match(result.visible, /酷狗下载请求/);
+  assert.match(result.visible, /酷狗下载地址已替换/);
+});
 
 test("fast final source succeeds without waiting for earlier slow searches", async () => {
   const result = await run(({ kind, source }) => {
@@ -142,12 +157,23 @@ test("transport errors do not leak signed request URLs", async () => {
   assert.match(result.visible, /搜索.*失败|搜索报错/);
 });
 
-test("playable original response is preserved without source requests", async () => {
+test("playable original response is preserved for playback route, but not for download route", async () => {
   const result = await run(() => { throw new Error("No fetch expected"); }, {
     original: { url: [AUDIO], bitRate: 128, fileSize: 4000000 },
   });
   assert.equal(result.calls.length, 0);
   assert.equal(result.done.value.body, undefined);
+
+  const download = await run(({ kind, source }) => {
+    if (kind === "metadata") return { headers: metadata };
+    if (source === "joox" && kind === "search") return { body: [TRACK] };
+    if (source === "joox" && kind === "url") return { body: { url: AUDIO, br: 128 } };
+    return { body: [] };
+  }, {
+    original: { url: [AUDIO], bitRate: 128, fileSize: 4000000 },
+    requestPath: "/v5/url?album_audio_id=1&behavior=download&hash=" + HASH + "&quality=128",
+  });
+  assert.ok(download.done.value.body, "download responses must still search even if original JSON looks playable");
 });
 
 test("a slow Joox search is diagnosed as search timeout before URL lookup", async () => {

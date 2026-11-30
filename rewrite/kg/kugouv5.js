@@ -1,7 +1,7 @@
 /**
 
 [rewrite_local]
-^https?:\/\/(?:gateway(?:retry|\d+)?|qgw)\.kugou\.com\/tracker\/v5(?:\/url)?(\?|$) url script-response-body https://raw.githubusercontent.com/yjlsx/qx/main/rewrite/kg/kugouv5.js
+^https?:\/\/(?:gateway(?:retry|\d+)?|qgw)\.kugou\.com\/(?:tracker\/v5(?:\/url)?|v5\/url)(?:\?|$) url script-response-body https://raw.githubusercontent.com/yjlsx/qx/main/rewrite/kg/kugouv5.js
 
 
 [mitm]
@@ -156,6 +156,12 @@ function firstUsable(promises) {
 
 function getOtterBrForQuality(quality) {
     const value = String(quality || "").toLowerCase();
+    // Mapping inferred from the installed Kugou iOS request format (quality=128 is observed).
+    if (value === "0") return 128;
+    if (value === "1") return 128;
+    if (value === "2") return 192;
+    if (value === "3") return 320;
+    if (value === "4") return 740;
     if (value === "128" || value === "standard" || value === "normal") return 128;
     if (value === "192" || value === "high" || value === "hq") return 192;
     if (value === "320" || value === "exhigh") return 320;
@@ -1012,19 +1018,22 @@ function passThroughOriginal() {
 }
 
 // 处理 /v5/url、/tracker/v5/url 和 /tracker/v5 响应替换
-if (url.includes("/v5/url?") || url.includes("/tracker/v5/url?") || url.includes("/tracker/v5?")) {
+if (/\/v5\/url(?:\?|$)/.test(url) || /\/tracker\/v5(?:\/url)?(?:\?|$)/.test(url)) {
     if (!isResponseScript) {
         console.log("⚠️ 当前规则仍是 request-header，无法注入下载响应，请改为 script-response-body。");
         $done({});
         return;
     }
 
-    const hashMatch = url.match(/hash=([0-9a-fA-F]{32})/);
+    const hashMatch = url.match(/[?&]hash=([0-9a-fA-F]{32})(?:&|$)/i);
     const hash = hashMatch ? hashMatch[1] : '';
     const quality = getQueryParam(url, "quality");
+    const behavior = getQueryParam(url, "behavior").toLowerCase();
+    const isDownload = behavior === "download";
     const targetBr = getOtterBrForQuality(quality);
 
     console.log("🔍 检测 hash 参数：" + (hash || "未找到"));
+    if (isDownload) console.log("⬇️ 检测到酷狗下载请求（behavior=download）");
     console.log("🎚️ 请求音质：" + (quality || "默认") + " -> GD br=" + targetBr);
 
     if (!hash) {
@@ -1034,7 +1043,7 @@ if (url.includes("/v5/url?") || url.includes("/tracker/v5/url?") || url.includes
     }
 
     const original = PREFER_ORIGINAL_WHEN_GOOD_ENOUGH ? inspectOriginalResponse(responseBody) : null;
-    if (original && original.br >= targetBr) {
+    if (!isDownload && original && original.br >= targetBr) {
         console.log(`👌 原响应已可播且音质足够（${original.br}k ≥ ${targetBr}k），直接放行，不换源。`);
         passThroughOriginal();
         return;
@@ -1051,7 +1060,7 @@ if (url.includes("/v5/url?") || url.includes("/tracker/v5/url?") || url.includes
         }
 
         const newBody = JSON.stringify(buildTrackerResponse(hash, match));
-        console.log("✅ Tracker 响应已替换为 Otter/GD 音源。");
+        console.log(isDownload ? "✅ 酷狗下载地址已替换为 Otter/GD 音源。" : "✅ Tracker 响应已替换为 Otter/GD 音源。");
         console.log("🎵 下载音源歌曲：" + formatMatchTitle(match));
         console.log("🎯 音频地址已取得（不记录签名参数）");
 
