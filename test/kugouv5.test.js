@@ -67,7 +67,7 @@ async function run(route, { cached = false, original = {}, requestPath = "/track
     next.fn();
   }
   assert.equal(done.length, 1, "Rewrite must finish exactly once, even with late responses");
-  assert.ok(done[0].at <= 4000, "All requests, including metadata, must respect the total budget");
+  assert.ok(done[0].at <= 20000, "All requests, including metadata, must respect the total budget");
   const visible = logs.map((line) => line.text).join("\n");
   for (const secret of ["request-secret", "token-secret", "user-secret", "audio-secret"]) {
     assert.ok(!visible.includes(secret), "Sensitive URL values must not appear in logs");
@@ -176,13 +176,15 @@ test("playable original response is preserved for playback route, but not for do
   assert.ok(download.done.value.body, "download responses must still search even if original JSON looks playable");
 });
 
-test("a slow Joox search is diagnosed as search timeout before URL lookup", async () => {
-  const result = await run(({ source }) => source === "joox_direct" ? {
-    delay: 4200, body: { tracks: [{ id: "slow-joox", name: TRACK.name, artist_list: [{ name: "MAMAMOO" }] }] },
-  } : { body: [] });
-  assert.match(result.visible, /joox_direct:搜索超时/);
-  assert.doesNotMatch(result.visible, /匹配到但无可用URL/);
-  assert.ok(!result.calls.some((call) => call.kind === "url"));
+test("a slow Joox search completes and proceeds to URL lookup within expanded deadline", async () => {
+  const result = await run(({ kind, source }) => {
+    if (kind === "metadata") return { headers: metadata };
+    if (source !== "joox_direct") return { body: [] };
+    if (kind === "search") return { delay: 4200, body: { tracks: [{ id: "slow-joox", name: TRACK.name, artist_list: [{ name: "MAMAMOO" }] }] } };
+    return { body: { url: AUDIO, br: 128 } };
+  });
+  assert.ok(result.calls.some((call) => call.kind === "url"), "matched song must proceed to play URL lookup");
+  assert.match(result.visible, /joox_direct 匹配到/);
 });
 
 test("a hanging URL query is distinguished from an empty successful reply", async () => {

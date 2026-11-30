@@ -27,9 +27,9 @@ const STRICT_SCORE_BASE = 200;
 const LOOSE_SCORE_BASE = 100;
 // 宽松匹配默认关闭，宁可不换源也不匹错
 const ENABLE_LOOSE_MATCH = false;
-// 搜索并发执行，单次请求与元数据探测共用此总预算，留出重写返回余量。
-const TIME_BUDGET_MS = 4000;
-const RETURN_MARGIN_MS = 100;
+// Allow slow search endpoints and playback URL resolution to finish in the same rewrite.
+const TIME_BUDGET_MS = 20000;
+const RETURN_MARGIN_MS = 750;
 const CACHE_BUDGET_MS = 1000;
 const QQ_API_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg";
 const QQ_REFERER = "https://y.qq.com/";
@@ -336,7 +336,9 @@ function fetchPostJson(requestUrl, requestBody, requestHeaders, budget) {
     }, budget).then(resp => {
         const statusCode = Number(resp.statusCode || resp.status || 200);
         if (statusCode >= 400) throw requestFailure("HTTP_" + statusCode);
-        return JSON.parse(resp.body || "{}");
+        const result = JSON.parse(resp.body || "{}");
+        if (result && Number(result.code) >= 400000) throw requestFailure("API_" + result.code);
+        return result;
     });
 }
 
@@ -435,6 +437,9 @@ function normalizeQqSearchItem(song) {
 
 async function searchDirectQq(keyword, budget) {
     const searchBody = {
+        // QQ musicu endpoint requires top-level comm; without it it returns code=500001
+        // and an empty payload, which previously looked like a normal search miss.
+        comm: { uin: "0", format: "json", ct: 24, cv: 0 },
         req_1: {
             method: "DoSearchForQQMusicDesktop",
             module: "music.search.SearchCgiService",
@@ -629,6 +634,7 @@ async function fetchOtterPlayInfo(match, targetBr, budget) {
     const audioUrl = playInfo && (playInfo.url || (playInfo.data && playInfo.data.url));
     if (!audioUrl) return null;
     const normalizedAudioUrl = String(Array.isArray(audioUrl) ? audioUrl[0] : audioUrl).replace(/&amp;/g, "&");
+    if (!/^https?:\/\//i.test(normalizedAudioUrl)) return null;
 
     return Object.assign({}, match, {
         url: normalizedAudioUrl,
@@ -766,7 +772,8 @@ async function resolveOtterMusicUrl(hash, targetBr) {
         const timedOut = isTimeout(error);
         if (timedOut) diag.timedOut = true;
         const httpStatus = String(error && error.requestCode || "").match(/^HTTP_(\d{3})$/);
-        const reason = timedOut ? "超时，结果未确认" : "失败" + (httpStatus ? `（HTTP ${httpStatus[1]}）` : "");
+        const apiCode = String(error && error.requestCode || "").match(/^API_(\d+)$/);
+        const reason = timedOut ? "超时，结果未确认" : "失败" + (httpStatus ? `（HTTP ${httpStatus[1]}）` : apiCode ? `（API ${apiCode[1]}）` : "");
         diag.sources.push(label + ":" + stage + reason);
         console.log(`⚠️ ${label} ${stage}${reason}｜已用 ${Date.now() - startedAt}ms`);
     }
@@ -804,6 +811,8 @@ async function resolveOtterMusicUrl(hash, targetBr) {
             };
             sourceLog(budget, `🎵 ${source} 匹配到 ${formatMatchTitle(candidate.item)}｜已用 ${Date.now() - startedAt}ms`);
             stage = "播放地址查询";
+            // Give the already selected candidate most of the remaining deadline before
+            // other unresolved providers can keep the source round open.
             const result = await hydrateMatch(matchInfo, fallbackBrList, budget);
             if (!result) {
                 triedCandidates.add(candidateKey);
