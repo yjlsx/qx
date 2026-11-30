@@ -864,43 +864,6 @@ if (url.includes('api/v5url')) {
 }
 
 
-// --- 3. 歌曲后台详情处理  ---
-if (url.includes('v1/audio/client_bg')) {
-    if (data.data && Array.isArray(data.data)) {
-        data.data.forEach((item) => {
-            if (item.copyright) {
-                item.copyright.all_quality_free = 1;
-                item.copyright.audio_pay_type = 0;
-                item.copyright.album_pay_type = 0;
-                item.copyright.audio_price = 0;
-                item.copyright.album_price = 0;
-                
-                if (item.copyright.qualities) {
-                    Object.keys(item.copyright.qualities).forEach(key => {
-                        let q = item.copyright.qualities[key];
-                        q.privilege = 10;
-                        q.raw_privilege = 10;
-                        q.sale_mode = {
-                            "play": 0,
-                            "raw_play": 0,
-                            "download": 0,
-                            "raw_download": 0
-                        };
-                    });
-                }
-
-                if (item.copyright.trans_param) {
-                    item.copyright.trans_param.classmap = { "attr0": 234881032 };
-                    item.copyright.trans_param.pay_block_tpl = 1;
-                }
-            }
-            if (item.base) {
-                item.base.is_publish = 1;
-            }
-        });
-    }
-}
-
 // VIP 等级详情
 if (url.includes('vip_level/detail')) {
     if (obj.data) {
