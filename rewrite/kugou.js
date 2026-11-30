@@ -1,7 +1,7 @@
 /**
 [rewrite_local]
 # --- 下载接口 ---
-^https?:\/\/(?:gateway(?:retry|\d+)?|qgw)\.kugou\.com\/tracker\/v5(?:\/url)?(\?|$) url script-response-body https://raw.githubusercontent.com/yjlsx/qx/main/rewrite/kg/kugouv5.js
+^https?:\/\/(?:gateway(?:retry|\d+)?|qgw)\.kugou\.com\/(?:tracker\/v5(?:\/url)?|v5\/url)(?:\?|$) url script-response-body https://raw.githubusercontent.com/yjlsx/qx/main/rewrite/kg/kugouv5.js
 ^https?:\/\/kg\.zzxu\.de\/api\/v5url\? url script-response-body https://raw.githubusercontent.com/yjlsx/qx/main/rewrite/kugou.js
 ^https?:\/\/music-api\.gdstudio\.xyz\/api\.php\?.*kg_otter=1 url script-response-body https://raw.githubusercontent.com/yjlsx/qx/main/rewrite/kugou.js
 ^https?:\/\/openapicdn\.kugou\.com\/v\d\/audio\/client_bg url script-response-body https://raw.githubusercontent.com/yjlsx/qx/main/rewrite/kugou.js
