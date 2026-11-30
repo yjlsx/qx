@@ -39,9 +39,10 @@ hostname = gateway.kugou.com, vip.kugou.com, gatewayretry.kugou.com, gateway3.ku
 
 const timestamp = Math.floor(Date.now() / 1000);
 const url = $request.url;
-const body = $response.body;
-let obj = JSON.parse(body);
+const body = ($response && $response.body) || "";
 const META_PREFIX = "kg_otter_meta_";
+
+function rewriteKugou(obj) {
 
 function getQueryParam(name) {
     const match = url.match(new RegExp("[?&]" + name + "=([^&]*)"));
@@ -184,7 +185,7 @@ if (url.includes('music-api.gdstudio.xyz/api.php') && url.includes('kg_otter=1')
     }
 }
 
-if (url.includes('v5/login_by_token')) {
+if (url.includes('v5/login_by_token') && obj.data) {
     obj.data.user_type = 29;
     obj.data.vip_end_time = "2099-12-31 15:14:48";
     obj.data.su_vip_end_time = "2099-12-31 15:14:48";
@@ -199,7 +200,7 @@ if (url.includes('v5/login_by_token')) {
     obj.data.vip_type = 6;   
 }
 
-if (url.includes('/v1/userinfo')) {
+if (url.includes('/v1/userinfo') && obj.data) {
     obj.data.vip_type = 6;   
     obj.data.user_type = 29;
     obj.data.m_type = 1;
@@ -213,7 +214,7 @@ if (url.includes('/v1/userinfo')) {
     obj.data.m_end_time = "2099-12-31 15:14:48";
 }
 
-if (url.includes('/v2/get_login_extend_info')) {
+if (url.includes('/v2/get_login_extend_info') && obj.data && obj.data.vipinfo) {
     obj.data.vipinfo.su_vip_end_time = "2099-12-31 23:59:59";
     //obj.data.vipinfo.bookvip_end_time = "2099-12-31 23:59:59";
     obj.data.vipinfo.su_vip_y_endtime = "2099-12-31 23:59:59";
@@ -272,7 +273,10 @@ if (url.includes('/mobile/vipinfoV2')) {
             obj.data.h_list = [];
         }
 
-        if (!Array.isArray(obj.data.tone_info)) {
+        if (!obj.data.tone_info || typeof obj.data.tone_info !== "object") {
+            obj.data.tone_info = {};
+        }
+        if (!Array.isArray(obj.data.tone_info.user_right_list)) {
             obj.data.tone_info.user_right_type = 1;
             obj.data.tone_info.user_right_list = [
           {
@@ -310,6 +314,9 @@ if (url.includes('/mobile/vipinfoV2')) {
                 item.type = 1;
                 item.begin_time = "2024-07-26 15:14:09";
             });
+        }
+        if (!obj.error || typeof obj.error !== "object") {
+            obj.error = {};
         }
         if (!Array.isArray(obj.error.vip_list)) {
             obj.error.vip_list = [];
@@ -478,7 +485,7 @@ if (url.includes('/v1/fusion/userinfo')) {
 }
 
 
-if (url.includes('/v1/get_remain_quota') || url.includes('/goodsmstore/v1/get_remain_quota')) {
+if ((url.includes('/v1/get_remain_quota') || url.includes('/goodsmstore/v1/get_remain_quota')) && obj.data) {
     obj.data.m_clearday = "2024-07-26 15:14:09";
     obj.data.upgrade = 4;
     obj.data.m_type = 1;
@@ -486,7 +493,7 @@ if (url.includes('/v1/get_remain_quota') || url.includes('/goodsmstore/v1/get_re
     obj.data.remain = 99998;
 }
 
-if (url.includes('/promotionvip/v3/vip_level/detail')) {
+if (url.includes('/promotionvip/v3/vip_level/detail') && obj.data) {
     obj.data.grade = 9;
     obj.data.daily_growth = 15;
     obj.data.growth = 999999;
@@ -555,7 +562,7 @@ if (url.includes('/promotionvip/v3/vip_level/welfare_recv')) {
     obj.errmsg = "";
 }
 
-if (url.includes('/listening/coupon_package')) {
+if (url.includes('/listening/coupon_package') && obj.data) {
     obj.data.gift_card_cnt = 9;
     obj.data.listen_coupon_cnt = 10;
     obj.data.super_welfare = 1;
@@ -735,7 +742,7 @@ else if (url.includes('v4/price/get_tips')) {
 }
 
 
-if (url.includes('/user/vipinfo')) {
+if (url.includes('/user/vipinfo') && obj.data) {
     obj.data.is_vip = 1;   
     obj.data.vip_type = 6;   
     obj.data.user_type = 29;
@@ -779,7 +786,7 @@ if (url.includes('/v1/get_b_info') || url.includes('/v1/get_buy_info')) {
         }
 }
 
-if (url.includes('/pendant\/v2\/get_user_pendant')) {
+if (url.includes('/pendant\/v2\/get_user_pendant') && obj.data) {
     obj.data.end_time = "2099-12-31 23:59:59";
     obj.status = 1;
     obj.error_code = 0;
@@ -789,11 +796,11 @@ if (url.includes('/v1/userbalance')) {
     obj.data = 999999;
 }
 
-if (url.includes('/vipdress/v1/record_rack/get_user_record_rack')) {
+if (url.includes('/vipdress/v1/record_rack/get_user_record_rack') && obj.data) {
     obj.data.can_use = 1;
 }
 
-if (url.includes('/vipenergy/v2/entrance/vip_center_user_info')) {
+if (url.includes('/vipenergy/v2/entrance/vip_center_user_info') && obj.data) {
     obj.data.user_type = 20;
 }
 
@@ -825,7 +832,7 @@ if (url.includes('/app/i/getSongInfo\.php')) {
   obj.pay_type = 0;  // 设置为无需支付
   obj.fail_process = 0; // 无错误处理
   obj.error = "";  // 清除错误信息
-  obj.trans_param.appid_block = "";  // 去除 appid 限制
+  if (obj.trans_param) obj.trans_param.appid_block = "";  // 去除 appid 限制
   }
 }
 
@@ -842,10 +849,13 @@ if (url.includes('api/v5url')) {
             
             // 提取关键链接并注入参数
             if (att.target) {
+                const vipToken = getQueryParam("vipToken") || getQueryParam("vip_token") || "";
                 att.target = att.target
                     .replace(/vipType=0/g, "vipType=6")
-                    .replace(/vipToken=/g, "vipToken=" + vipToken) // 确保你定义了 vipToken 变量
                     .replace(/IsFreePart=1/g, "IsFreePart=0");
+                if (vipToken) {
+                    att.target = att.target.replace(/vipToken=[^&]*/g, "vipToken=" + vipToken);
+                }
                 
                 // 关键步骤：由于 status 为 0 时原始数据没有 data 节点，必须手动创建
                 obj.data = {
@@ -863,6 +873,59 @@ if (url.includes('api/v5url')) {
     }
 }
 
+
+// --- 3. 歌曲后台详情处理  ---
+if (url.includes('v1/audio/client_bg')) {
+    const QUALITY_SALE_MODE = { play: 0, raw_play: 0, download: 0, raw_download: 0 };
+
+    const patchCopyright = (copyright) => {
+        copyright.all_quality_free = 1;
+        copyright.audio_pay_type = 0;
+        copyright.album_pay_type = 0;
+        copyright.audio_price = 0;
+        copyright.album_price = 0;
+
+        // qualities 可能是对象 {hash_320: {...}}，也可能是数组，两种都按 key 遍历
+        const qualities = copyright.qualities;
+        if (qualities && typeof qualities === "object") {
+            Object.keys(qualities).forEach(key => {
+                const q = qualities[key];
+                if (!q || typeof q !== "object") return;
+                q.privilege = 10;
+                q.raw_privilege = 10;
+                q.sale_mode = Object.assign({}, QUALITY_SALE_MODE);
+            });
+        }
+
+        if (!copyright.trans_param || typeof copyright.trans_param !== "object") {
+            copyright.trans_param = {};
+        }
+        copyright.trans_param.classmap = { attr0: 234881032 };
+        copyright.trans_param.pay_block_tpl = 1;
+    };
+
+    // 递归遍历响应，凡带 copyright / base 的音频节点都补丁，兼容 data 为数组、
+    // 或包在 {info:[...]} / {data:[...]} / 顶层数组等不同形态
+    const patchAudioTree = (node, depth) => {
+        if (!node || typeof node !== "object" || depth > 6) return;
+        if (Array.isArray(node)) {
+            node.forEach(child => patchAudioTree(child, depth + 1));
+            return;
+        }
+        if (node.copyright && typeof node.copyright === "object") {
+            patchCopyright(node.copyright);
+        }
+        if (node.base && typeof node.base === "object") {
+            node.base.is_publish = 1;
+        }
+        Object.keys(node).forEach(key => {
+            const value = node[key];
+            if (value && typeof value === "object") patchAudioTree(value, depth + 1);
+        });
+    };
+
+    patchAudioTree(obj, 0);
+}
 
 // VIP 等级详情
 if (url.includes('vip_level/detail')) {
@@ -935,4 +998,21 @@ if (url.includes('aisinger/v1/pay/wallet_pay')) {
 
 
 
-$done({ body: JSON.stringify(obj) });
+    return obj;
+}
+
+let obj = null;
+try {
+    obj = JSON.parse(body);
+} catch (e) {
+    obj = null;
+}
+
+if (obj && typeof obj === "object") {
+    obj = rewriteKugou(obj);
+    $done({ body: JSON.stringify(obj) });
+} else {
+    // 非 JSON 响应（图片 / 空包 / 重定向页）：不干预，避免整条规则抛异常
+    console.log("kugou.js: 响应不是合法 JSON，原样放行");
+    $done({});
+}
