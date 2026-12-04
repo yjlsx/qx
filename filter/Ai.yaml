@@ -61,6 +61,14 @@ payload:
 # > Meta
   - DOMAIN-SUFFIX,meta.ai
   - DOMAIN-SUFFIX,meta.com
+  - DOMAIN-SUFFIX,metaaivm.com
+  - DOMAIN-SUFFIX,muse.ai,
+
+# > Cue / Manus
+  - DOMAIN-SUFFIX,cue.im
+  - DOMAIN-SUFFIX,manus.im
+  - DOMAIN-SUFFIX,manus.ai
+  - DOMAIN-SUFFIX,manuscdn.com
 
 
 # > Notebooklm
