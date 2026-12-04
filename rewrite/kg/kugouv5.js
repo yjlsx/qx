@@ -28,9 +28,12 @@ const LOOSE_SCORE_BASE = 100;
 // 宽松匹配默认关闭，宁可不换源也不匹错
 const ENABLE_LOOSE_MATCH = false;
 // Allow slow search endpoints and playback URL resolution to finish in the same rewrite.
-const TIME_BUDGET_MS = 20000;
-const RETURN_MARGIN_MS = 750;
-const CACHE_BUDGET_MS = 1000;
+const TIME_BUDGET_MS = 10000;
+const RETURN_MARGIN_MS = 500;
+const CACHE_BUDGET_MS = 900;
+const DOWNLOAD_RETRY_COUNT = 2;
+const DOWNLOAD_RETRY_DELAY_MS = 350;
+const DOWNLOAD_RETRY_TOTAL_MS = 18000;
 const QQ_API_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg";
 const QQ_REFERER = "https://y.qq.com/";
 const QQ_HEADERS = {
@@ -751,9 +754,10 @@ async function hydrateMatch(matchInfo, fallbackBrList, budget) {
     return null;
 }
 
-async function resolveOtterMusicUrl(hash, targetBr) {
+async function resolveOtterMusicUrl(hash, targetBr, maxBudgetMs) {
     const startedAt = Date.now();
-    const budget = { deadline: startedAt + TIME_BUDGET_MS - RETURN_MARGIN_MS, state: { done: false, pending: new Set() } };
+    const callBudget = Math.max(1, Math.min(TIME_BUDGET_MS, Number(maxBudgetMs) || TIME_BUDGET_MS));
+    const budget = { deadline: startedAt + callBudget - RETURN_MARGIN_MS, state: { done: false, pending: new Set() } };
     const diag = { sources: [], timedOut: false };
     const target = readCachedTrackInfo(hash);
     if (!target || !target.name || target.artists.length === 0) {
@@ -762,7 +766,7 @@ async function resolveOtterMusicUrl(hash, targetBr) {
     }
 
     const keyword = `${target.name} ${target.artists[0]}`;
-    console.log(`🔎 Otter 自动匹配：${keyword}｜总预算 ${TIME_BUDGET_MS}ms`);
+    console.log(`🔎 Otter 自动匹配：${keyword}｜本轮预算 ${callBudget}ms`);
     const fallbackBrList = getFallbackBrList(targetBr);
     const triedCandidates = new Set();
     const searchResults = {};
@@ -813,7 +817,11 @@ async function resolveOtterMusicUrl(hash, targetBr) {
             stage = "播放地址查询";
             // Give the already selected candidate most of the remaining deadline before
             // other unresolved providers can keep the source round open.
-            const result = await hydrateMatch(matchInfo, fallbackBrList, budget);
+            const urlBudget = {
+                deadline: Math.min(budget.deadline, Date.now() + 2500),
+                state: budget.state
+            };
+            const result = await hydrateMatch(matchInfo, fallbackBrList, urlBudget);
             if (!result) {
                 triedCandidates.add(candidateKey);
                 diag.sources.push(source + ":匹配到但无可用URL");
@@ -821,7 +829,17 @@ async function resolveOtterMusicUrl(hash, targetBr) {
             }
             stage = "音频信息查询";
             sourceLog(budget, `📦 ${source} 查询文件大小和 MD5`);
-            const enriched = await enrichWithRealMetadata(result.match, budget);
+            let enriched = result.match;
+            try {
+                const metadataBudget = {
+                    deadline: Math.min(budget.deadline, Date.now() + 1200),
+                    state: budget.state
+                };
+                enriched = await enrichWithRealMetadata(result.match, metadataBudget);
+            } catch (error) {
+                if (budget.state.done || error.requestCode === "CANCELLED" || Date.now() >= budget.deadline) throw error;
+                sourceLog(budget, `ℹ️ ${source} 元数据探测失败，沿用音源返回信息`);
+            }
             if (budget.state.done) return null;
             return { match: enriched, matchInfo: matchInfo, strict: strict };
         } catch (error) {
@@ -838,7 +856,15 @@ async function resolveOtterMusicUrl(hash, targetBr) {
             try {
                 const result = await hydrateMatch(cachedMatch, fallbackBrList, cacheBudget);
                 if (result) {
-                    const enriched = await enrichWithRealMetadata(result.match, cacheBudget);
+                    let enriched = result.match;
+                    try {
+                        enriched = await enrichWithRealMetadata(result.match, {
+                            deadline: Math.min(cacheBudget.deadline, Date.now() + 900),
+                            state: budget.state
+                        });
+                    } catch (_) {
+                        sourceLog(budget, "ℹ️ 缓存音源元数据探测失败，沿用音源返回信息");
+                    }
                     console.log(`✅ 缓存音源可用｜耗时 ${Date.now() - startedAt}ms`);
                     return enriched;
                 }
@@ -864,11 +890,11 @@ async function resolveOtterMusicUrl(hash, targetBr) {
                 const actualBr = Number(winner.match.br) > 0 ? Number(winner.match.br) : targetBr;
                 console.log(`✅ 已切换到 ${winner.match.source} ${actualBr}k 音源${strict ? "" : "（宽松匹配）"}，匹配歌曲：${formatMatchTitle(winner.match)}`);
                 if (strict) saveCachedMatch(hash, targetBr, winner.matchInfo);
-                console.log(`⏱️ 耗时 ${Date.now() - startedAt}/${TIME_BUDGET_MS}ms`);
+                console.log(`⏱️ 耗时 ${Date.now() - startedAt}/${callBudget}ms`);
                 return winner.match;
             }
         }
-        console.log(`📋 换源失败诊断｜耗时 ${Date.now() - startedAt}/${TIME_BUDGET_MS}ms｜${diag.sources.join("，") || "无源可试"}`);
+        console.log(`📋 换源失败诊断｜耗时 ${Date.now() - startedAt}/${callBudget}ms｜${diag.sources.join("，") || "无源可试"}`);
         if (diag.timedOut) {
             console.log("⏱️ 部分请求超时中断，音源结果未确认；保留原响应，可稍后重试。");
         } else if (!ENABLE_LOOSE_MATCH) {
@@ -947,8 +973,8 @@ function inspectOriginalResponse(rawBody) {
 
             const size = Number(bucket.fileSize || bucket.file_size || bucket.filesize || bucket.size
                 || payload.fileSize || payload.file_size || payload.filesize || payload.size) || 0;
-            // 小于完整歌曲 → 多半是试听片段
-            if (size > 0 && size < MIN_FULL_TRACK_BYTES) return null;
+            // Download responses must contain a plausible full-track size before pass-through.
+            if (size < MIN_FULL_TRACK_BYTES) return null;
 
             const br = normalizeBitrate(bucket.bitRate || bucket.bitrate || payload.bitRate || payload.bitrate);
             return { url: String(value), br: br, size: size };
@@ -1061,7 +1087,34 @@ if (/\/v5\/url(?:\?|$)/.test(url) || /\/tracker\/v5(?:\/url)?(?:\?|$)/.test(url)
         console.log(`↗️ 原响应可播但音质偏低（${original.br || "未知"}k < ${targetBr}k），继续尝试换源。`);
     }
 
-    resolveOtterMusicUrl(hash, targetBr).then(match => {
+    const resolveDownload = async () => {
+        const attempts = isDownload ? DOWNLOAD_RETRY_COUNT + 1 : 1;
+        const retryDeadline = Date.now() + DOWNLOAD_RETRY_TOTAL_MS;
+        let lastError = null;
+
+        for (let attempt = 1; attempt <= attempts; attempt++) {
+            if (attempt > 1) {
+                const remaining = retryDeadline - Date.now();
+                if (remaining <= 0) break;
+                const delay = Math.min(DOWNLOAD_RETRY_DELAY_MS, remaining);
+                console.log(`🔁 下载换源重试 ${attempt}/${attempts}`);
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
+            const remaining = retryDeadline - Date.now();
+            if (remaining <= RETURN_MARGIN_MS) break;
+            try {
+                const match = await resolveOtterMusicUrl(hash, targetBr, Math.min(TIME_BUDGET_MS, remaining));
+                if (match && match.url) return match;
+            } catch (error) {
+                lastError = error;
+                console.log(`⚠️ 下载换源第 ${attempt} 次尝试异常`);
+            }
+        }
+        if (lastError) console.log("⚠️ 下载换源重试结束，返回原响应");
+        return null;
+    };
+
+    resolveDownload().then(match => {
         if (!match || !match.url) {
             console.log("⚠️ Otter 本轮未取得可用音源，保留原响应；原因见换源诊断。");
             passThroughOriginal();

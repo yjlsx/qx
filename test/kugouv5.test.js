@@ -10,7 +10,7 @@ const TRACK = { name: "너나 해 (Egotistic)", artist: ["MAMAMOO"], id: "song-1
 const AUDIO = "https://audio.example/song.mp3?token=audio-secret";
 const metadata = { "server-md5": HASH, "content-length": "4000000" };
 
-async function run(route, { cached = false, original = {}, requestPath = "/tracker/v5/url?hash=" + HASH + "&quality=128" } = {}) {
+async function run(route, { cached = false, original = {}, requestPath = "/tracker/v5/url?hash=" + HASH + "&quality=128", behavior = "" } = {}) {
   let now = 0;
   let nextId = 0;
   const timers = new Map();
@@ -30,7 +30,7 @@ async function run(route, { cached = false, original = {}, requestPath = "/track
     clearTimeout: (id) => timers.delete(id),
     console: { log: (text) => logs.push({ at: now, text: String(text) }) },
     $request: { url: "https://gatewayretry.kugou.com" + requestPath +
-      "&key=request-secret&token=token-secret&userid=user-secret", headers: {} },
+      (behavior ? "&behavior=" + behavior : "") + "&key=request-secret&token=token-secret&userid=user-secret", headers: {} },
     $response: { body: JSON.stringify(original), headers: {} },
     $prefs: {
       valueForKey: (key) => store[key] || "",
@@ -67,7 +67,7 @@ async function run(route, { cached = false, original = {}, requestPath = "/track
     next.fn();
   }
   assert.equal(done.length, 1, "Rewrite must finish exactly once, even with late responses");
-  assert.ok(done[0].at <= 20000, "All requests, including metadata, must respect the total budget");
+  assert.ok(done[0].at <= 20000, "Requests and download retries must remain bounded");
   const visible = logs.map((line) => line.text).join("\n");
   for (const secret of ["request-secret", "token-secret", "user-secret", "audio-secret"]) {
     assert.ok(!visible.includes(secret), "Sensitive URL values must not appear in logs");
@@ -76,6 +76,36 @@ async function run(route, { cached = false, original = {}, requestPath = "/track
   assert.ok(writes.every((write) => write.at <= done[0].at), "Late workers must not change cache after $done");
   return { calls, logs, visible, done: done[0], writes };
 }
+
+test("download retries a transient no-match once and stops on success", async () => {
+  let rounds = 0;
+  const result = await run(({ kind, source }) => {
+    if (kind === "metadata") return { headers: metadata };
+    if (source !== "joox") return { body: [] };
+    if (kind === "search") {
+      rounds++;
+      return { body: rounds === 1 ? [] : [TRACK] };
+    }
+    return { body: { url: AUDIO, br: 128, size: 4000000 } };
+  }, { behavior: "download" });
+  assert.ok(result.done.value.body);
+  assert.ok(result.done.at < 18000, "all retry rounds stay within the overall request budget");
+  assert.ok(rounds >= 2, "one failed source round should be retried");
+  assert.ok(result.visible.includes("下载换源重试 2/3"));
+  assert.equal(JSON.parse(result.done.value.body).data.kg_otter_source, "joox");
+});
+
+test("playback requests do not run automatic download retries", async () => {
+  let searches = 0;
+  const result = await run(({ kind, source }) => {
+    if (kind === "metadata") return { headers: metadata };
+    if (source === "joox" && kind === "search") searches++;
+    return { body: [] };
+  });
+  assert.equal(result.done.value.body, undefined);
+  assert.equal(searches, 1);
+  assert.doesNotMatch(result.visible, /下载换源重试/);
+});
 
 test("actual iOS download route /v5/url with behavior=download is intercepted and replaced", async () => {
   const result = await run(({ kind, source }) => {
@@ -185,6 +215,18 @@ test("a slow Joox search completes and proceeds to URL lookup within expanded de
   });
   assert.ok(result.calls.some((call) => call.kind === "url"), "matched song must proceed to play URL lookup");
   assert.match(result.visible, /joox_direct 匹配到/);
+});
+
+test("metadata probe failure does not discard a valid playback URL", async () => {
+  const result = await run(({ kind, source }) => {
+    if (kind === "metadata") return { hang: true };
+    if (source !== "kuwo") return { body: [] };
+    return kind === "search" ? { body: [TRACK] } : { body: { url: AUDIO, br: 128, size: 4000000 } };
+  });
+  assert.ok(result.done.value.body);
+  assert.match(result.visible, /元数据探测失败，沿用音源返回信息/);
+  const payload = JSON.parse(result.done.value.body);
+  assert.equal(payload.size, 4000000, "keep the source's known full-track size when metadata probe hangs");
 });
 
 test("a hanging URL query is distinguished from an empty successful reply", async () => {
