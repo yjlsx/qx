@@ -119,6 +119,8 @@ function configuredAnyrouterAccounts() {
     return {
       name: textValue("anyrouter_name_" + slot, "AnyRouter账号" + slot),
       enabled: boolValue("anyrouter_enabled_" + slot, false),
+      accessToken: textValue("anyrouter_access_token_" + slot, ""),
+      userId: textValue("anyrouter_user_id_" + slot, ""),
       username: textValue("anyrouter_username_" + slot, ""),
       password: textValue("anyrouter_password_" + slot, ""),
     };
@@ -392,10 +394,81 @@ function loginWithFallback(account, index, hosts) {
   });
 }
 
-// AnyRouter 使用 New API 登录接口，签到接口为无请求体的 POST /api/user/sign_in。
+function anyrouterHeaders(account) {
+  return {
+    "Accept": "application/json, text/plain, */*",
+    "Authorization": /^Bearer\s/i.test(account.accessToken)
+      ? account.accessToken
+      : "Bearer " + account.accessToken,
+    "New-Api-User": String(account.userId),
+    "Origin": ANYROUTER_HOST,
+    "Referer": ANYROUTER_HOST + "/profile",
+    "User-Agent": USER_AGENT,
+  };
+}
+
+function checkAnyrouterByToken(account) {
+  const headers = anyrouterHeaders(account);
+  return request({
+    url: ANYROUTER_HOST + "/api/user/checkin",
+    method: "GET",
+    headers: headers,
+  }).then(function (response) {
+    const status = parseBody(response);
+    if (response.statusCode < 200 || response.statusCode >= 300 || !status.ok || !status.data || !status.data.success) {
+      throw new Error("查询签到状态失败 (HTTP " + response.statusCode + "): " +
+        (status.data && status.data.message || String(status.text || "响应异常").slice(0, 120)));
+    }
+
+    const data = status.data.data || {};
+    const stats = data.stats || {};
+    if (stats.checked_in_today) {
+      return { status: "already", message: "今日已签到", username: account.name };
+    }
+    if (data.enabled === false) {
+      return { status: "skip", message: "站点暂未开放签到", username: account.name };
+    }
+
+    return request({
+      url: ANYROUTER_HOST + "/api/user/checkin",
+      method: "POST",
+      headers: headers,
+    }).then(function (response) {
+      const result = parseBody(response);
+      if (response.statusCode < 200 || response.statusCode >= 300 || !result.ok || !result.data || !result.data.success) {
+        throw new Error("签到失败 (HTTP " + response.statusCode + "): " +
+          (result.data && result.data.message || String(result.text || "响应异常").slice(0, 120)));
+      }
+      const payload = result.data.data || {};
+      const awarded = Number(payload.quota_awarded);
+      return {
+        status: "success",
+        message: (result.data.message || "AnyRouter 签到成功") +
+          (isFinite(awarded) && awarded > 0 ? "，奖励额度 " + awarded : ""),
+        username: account.name,
+      };
+    });
+  });
+}
+
+// AnyRouter 支持访问令牌签到；没有令牌时保留旧的密码登录兼容路径。
 function checkAnyrouterAccount(account) {
   if (!account.enabled) {
     return Promise.resolve({ name: account.name, status: "skip", message: "账号已停用" });
+  }
+  if (account.accessToken && !account.userId) {
+    return Promise.resolve({ name: account.name, status: "skip", message: "填写访问令牌时还需填写 New-API 用户 ID" });
+  }
+  if (account.accessToken && account.userId) {
+    log("====== 开始处理 AnyRouter 账号: " + account.name + "（访问令牌） ======");
+    return checkAnyrouterByToken(account).then(function (result) {
+      return { name: account.name, status: result.status, message: result.message, username: result.username };
+    }).catch(function (error) {
+      return { name: account.name, status: "fail", message: describeError(error), username: "" };
+    }).then(function (result) {
+      log("[AnyRouter " + result.name + "] " + (STATUS_TAG[result.status] || "⏸️ 跳过") + " | " + result.message);
+      return result;
+    });
   }
   if (!account.username || !account.password) {
     return Promise.resolve({ name: account.name, status: "skip", message: "BoxJS 未填写完整凭证" });

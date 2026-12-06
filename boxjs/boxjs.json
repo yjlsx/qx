@@ -1400,10 +1400,14 @@
         "ar_hosts",
         "anyrouter_enabled_1",
         "anyrouter_name_1",
+        "anyrouter_user_id_1",
+        "anyrouter_access_token_1",
         "anyrouter_username_1",
         "anyrouter_password_1",
         "anyrouter_enabled_2",
         "anyrouter_name_2",
+        "anyrouter_user_id_2",
+        "anyrouter_access_token_2",
         "anyrouter_username_2",
         "anyrouter_password_2"
       ],
@@ -1486,6 +1490,21 @@
           "desc": "仅用于通知展示。"
         },
         {
+          "id": "anyrouter_user_id_1",
+          "name": "AnyRouter账号1用户ID",
+          "val": "",
+          "type": "text",
+          "desc": "使用访问令牌签到时必填，New-API 用户 ID。"
+        },
+        {
+          "id": "anyrouter_access_token_1",
+          "name": "AnyRouter账号1访问令牌",
+          "val": "",
+          "type": "text",
+          "desc": "优先使用访问令牌签到；填写后还需配置用户 ID。",
+          "input": "password"
+        },
+        {
           "id": "anyrouter_username_1",
           "name": "AnyRouter账号1用户名",
           "val": "",
@@ -1512,6 +1531,21 @@
           "val": "AnyRouter账号2",
           "type": "text",
           "desc": "仅用于通知展示。"
+        },
+        {
+          "id": "anyrouter_user_id_2",
+          "name": "AnyRouter账号2用户ID",
+          "val": "",
+          "type": "text",
+          "desc": "使用访问令牌签到时必填，New-API 用户 ID。"
+        },
+        {
+          "id": "anyrouter_access_token_2",
+          "name": "AnyRouter账号2访问令牌",
+          "val": "",
+          "type": "text",
+          "desc": "优先使用访问令牌签到；填写后还需配置用户 ID。",
+          "input": "password"
         },
         {
           "id": "anyrouter_username_2",
@@ -1602,6 +1636,19 @@
             "default": "AnyRouter账号1",
             "desc": "仅用于通知展示。"
           },
+          "anyrouter_user_id_1": {
+            "type": "text",
+            "label": "AnyRouter账号1用户ID",
+            "default": "",
+            "desc": "使用访问令牌签到时必填，New-API 用户 ID。"
+          },
+          "anyrouter_access_token_1": {
+            "type": "text",
+            "label": "AnyRouter账号1访问令牌",
+            "default": "",
+            "desc": "优先使用访问令牌签到；填写后还需配置用户 ID。",
+            "input": "password"
+          },
           "anyrouter_username_1": {
             "type": "text",
             "label": "AnyRouter账号1用户名",
@@ -1626,6 +1673,19 @@
             "label": "AnyRouter账号2备注",
             "default": "AnyRouter账号2",
             "desc": "仅用于通知展示。"
+          },
+          "anyrouter_user_id_2": {
+            "type": "text",
+            "label": "AnyRouter账号2用户ID",
+            "default": "",
+            "desc": "使用访问令牌签到时必填，New-API 用户 ID。"
+          },
+          "anyrouter_access_token_2": {
+            "type": "text",
+            "label": "AnyRouter账号2访问令牌",
+            "default": "",
+            "desc": "优先使用访问令牌签到；填写后还需配置用户 ID。",
+            "input": "password"
           },
           "anyrouter_username_2": {
             "type": "text",
