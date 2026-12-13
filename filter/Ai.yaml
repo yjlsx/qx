@@ -129,6 +129,7 @@ payload:
   - DOMAIN-SUFFIX,fbsbx.com
   - DOMAIN-SUFFIX,facebook.net
   - DOMAIN-SUFFIX,vibes.ai
+- IP-ASN,32934,no-resolve
 
 # > Notebooklm
   - DOMAIN-SUFFIX,notebooklm.google.com
