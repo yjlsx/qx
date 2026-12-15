@@ -108,29 +108,6 @@ payload:
   - DOMAIN-SUFFIX,manus.ai
   - DOMAIN-SUFFIX,manuscdn.com
 
-# > Meta AI / Llama / Muse
-  - DOMAIN,ai.developer.meta.com
-  - DOMAIN,developer.meta.com
-  - DOMAIN,llama.developer.meta.com
-  - DOMAIN,challenges.cloudflare.com
-  - DOMAIN-SUFFIX,ai.meta.com
-  - DOMAIN-SUFFIX,aidemos.meta.com
-  - DOMAIN-SUFFIX,atmeta.com
-  - DOMAIN-SUFFIX,llama.com
-  - DOMAIN-SUFFIX,llamameta.net
-  - DOMAIN-SUFFIX,muse.ai
-  - DOMAIN-SUFFIX,metaaivm.com
-  - DOMAIN-SUFFIX,meta.ai
-  - DOMAIN-SUFFIX,meta.com
-  - DOMAIN-SUFFIX,metaaiusercontent.com
-  - DOMAIN-SUFFIX,metacdn.net
-  - DOMAIN-SUFFIX,fbcdn.net
-  - DOMAIN-SUFFIX,facebook.com
-  - DOMAIN-SUFFIX,fbsbx.com
-  - DOMAIN-SUFFIX,facebook.net
-  - DOMAIN-SUFFIX,vibes.ai
-- IP-ASN,32934,no-resolve
-
 # > Notebooklm
   - DOMAIN-SUFFIX,notebooklm.google.com
   - DOMAIN-SUFFIX,notebooklm.google
