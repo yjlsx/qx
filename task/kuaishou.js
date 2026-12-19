@@ -24,6 +24,10 @@
  * 3. 多账号独立管理
  * 4. 精准通知控制
  * 5. 日志记录与调试
+ *
+ * Quantumult X 请求头脚本：
+ * ^https:\/\/encourage\.kuaishou\.com\/(?:kwai\/cash|rest\/wd\/encourage\/(?:task\/list|account\/withdraw\/info))(?:\?|$) url script-request-header https://raw.githubusercontent.com/yjlsx/qx/main/task/kuaishou.js
+ * MITM hostname：encourage.kuaishou.com
  */
 
 /*********************
@@ -128,7 +132,8 @@ async function processAccount(cookie, accountNum) {
 }
 
 async function handleCookieCapture() {
-  if (!$request.url.includes("/rest/wd/encourage/task/list")) return;
+  const requestUrl = String($request.url || "");
+  if (!/^https:\/\/encourage\.kuaishou\.com\/(?:kwai\/cash|rest\/wd\/encourage\/(?:task\/list|account\/withdraw\/info))(?:\?|$)/i.test(requestUrl)) return;
 
   const cookie = $request.headers?.Cookie || $request.headers?.cookie;
   if (!cookie) {
