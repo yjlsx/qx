@@ -93,6 +93,7 @@ const PM_SECRET = '0fOiukQq7jXZV2GRi9LGlO';
 const PM_HOST = 'https://api.pingmeapp.net/app/';
 const PM_VIDEO_COUNT = 5;
 const PM_VIDEO_GAP = 30000;
+const PM_REQUEST_TIMEOUT = 45000;
 const pmIsRequest = typeof $request !== 'undefined' && !!$request;
 const pmIsResponse = typeof $response !== 'undefined' && !!$response;
 
@@ -155,13 +156,34 @@ function pmPolicyLabel(account) {
   const policy = pmUserPolicy();
   return policy ? `策略 ${policy}` : '默认路由';
 }
+function pmLog(message) {
+  try { console.log(`[${PM_NAME}] ${message}`); } catch (_) {}
+}
+function pmTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`请求超时（${Math.round(ms / 1000)} 秒）`);
+      error.code = 'TIMEOUT';
+      reject(error);
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).then(result => {
+    clearTimeout(timer);
+    return result;
+  }, error => {
+    clearTimeout(timer);
+    throw error;
+  });
+}
 function pmRequest(account, path, extra) {
   const p = pmSigned(account, extra);
   const query = Object.keys(p).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(p[k])}`).join('&');
   const opts = { hints: false, redirection: true };
   const policy = account.policy === 'direct' ? 'direct' : pmUserPolicy();
   if (policy) opts.policy = policy;
-  return $task.fetch({ url: PM_HOST + path + '?' + query, method: 'GET', headers: pmHeaders(account), opts }).then(resp => {
+  pmLog(`${account.label || '账号'} 请求 ${path}`);
+  return pmTimeout($task.fetch({ url: PM_HOST + path + '?' + query, method: 'GET', headers: pmHeaders(account), opts }), PM_REQUEST_TIMEOUT).then(resp => {
     let obj;
     try { obj = JSON.parse(resp.body || '{}'); } catch (_) { throw new Error(`HTTP ${resp.statusCode}，响应不是 JSON`); }
     if (resp.statusCode !== 200) throw new Error(`HTTP ${resp.statusCode}`);
@@ -170,7 +192,11 @@ function pmRequest(account, path, extra) {
       error.code = obj.retcode;
       throw error;
     }
+    pmLog(`${account.label || '账号'} ${path} 返回成功`);
     return obj.result !== undefined ? obj.result : obj;
+  }).catch(error => {
+    pmLog(`${account.label || '账号'} ${path} 失败：${pmError(error)}`);
+    throw error;
   });
 }
 function pmLoad() {
@@ -201,19 +227,29 @@ async function pmBalance(id, account, store) {
 async function pmExecute(id, account, store) {
   const label = account.label || id;
   const messages = [];
+  pmLog(`${label} 开始处理`);
   const before = await pmBalance(id, account, store);
   messages.push(`出口：${pmPolicyLabel(account)}`);
   messages.push(`余额：${before.balance} Coins`);
+  pmLog(`${label} 余额：${before.balance} Coins`);
   if (before.isallowcheckin) {
     try {
       const result = await pmRequest(account, 'checkIn');
       messages.push(`签到：成功，+${pmAmount(result, before.checkinbonus)} Coins`);
-    } catch (e) { messages.push(`签到：${pmError(e)}`); }
-  } else messages.push(`签到：${before.notallowcheckinreason || '今日已完成'}`);
+      pmLog(`${label} 签到完成`);
+    } catch (e) {
+      messages.push(`签到：${pmError(e)}`);
+      pmLog(`${label} 签到失败：${pmError(e)}`);
+    }
+  } else {
+    messages.push(`签到：${before.notallowcheckinreason || '今日已完成'}`);
+    pmLog(`${label} 无需签到：${before.notallowcheckinreason || '今日已完成'}`);
+  }
   let videoOK = 0;
   let videoCoins = 0;
   if (before.isallowvideobonus === false) {
     messages.push(`视频：${before.notallowvideobonusreason || '当前不可领取，跳过无效请求'}`);
+    pmLog(`${label} 视频奖励不可用，跳过`);
   } else for (let i = 1; i <= PM_VIDEO_COUNT; i++) {
     try {
       const result = await pmRequest(account, 'videoBonus');
@@ -221,11 +257,16 @@ async function pmExecute(id, account, store) {
       videoOK++;
       videoCoins += amount;
       messages.push(`视频 ${i}/5：+${amount} Coins`);
+      pmLog(`${label} 视频 ${i}/${PM_VIDEO_COUNT} 完成，+${amount} Coins`);
     } catch (e) {
       messages.push(`视频 ${i}/5：${pmError(e)}`);
+      pmLog(`${label} 视频 ${i}/${PM_VIDEO_COUNT} 失败：${pmError(e)}`);
       break;
     }
-    if (i < PM_VIDEO_COUNT) await pmSleep(PM_VIDEO_GAP);
+    if (i < PM_VIDEO_COUNT) {
+      pmLog(`${label} 等待 ${PM_VIDEO_GAP / 1000} 秒后继续`);
+      await pmSleep(PM_VIDEO_GAP);
+    }
   }
   messages.push(`视频合计：成功 ${videoOK}/5，+${videoCoins.toFixed(4)} Coins`);
   const code = $prefs.valueForKey(PM_INVITER) || '';
@@ -236,12 +277,14 @@ async function pmExecute(id, account, store) {
   const after = await pmRequest(account, 'queryBalanceAndBonus');
   const delta = Number(after.balance) - Number(before.balance);
   messages.push(`最新余额：${after.balance} Coins（${delta >= 0 ? '+' : ''}${delta.toFixed(4)}）`);
+  pmLog(`${label} 处理完成，最新余额：${after.balance} Coins`);
   return `${label}\n${messages.join('\n')}`;
 }
 async function pmTask() {
   const store = pmLoad();
   const ids = Object.keys(store);
   if (!ids.length) { pmNotify('需要重新获取 CK', '打开「我的」页，等待余额加载完成'); return; }
+  pmLog(`任务开始，共 ${ids.length} 个账号`);
   const output = [];
   for (let i = 0; i < ids.length; i++) {
     const account = store[ids[i]];
@@ -251,9 +294,14 @@ async function pmTask() {
         ? `请求失败（retcode ${e.code}）：${pmError(e)}`
         : `网络请求失败：${pmError(e)}（检查 QX 运行状态与节点/策略，非 CK 失效）`;
       output.push(`${account.label || ids[i]}\n出口：${pmPolicyLabel(account)}\n${reason}`);
+      pmLog(`${account.label || ids[i]} 处理失败：${reason}`);
     }
-    if (i + 1 < ids.length) await pmSleep(3000);
+    if (i + 1 < ids.length) {
+      pmLog(`账号 ${i + 1}/${ids.length} 完成，3 秒后处理下一个账号`);
+      await pmSleep(3000);
+    }
   }
+  pmLog(`任务完成，共 ${ids.length} 个账号`);
   pmNotify(`执行完成（${ids.length} 个账号）`, output.join('\n——————\n'));
 }
 if (pmIsResponse) {
